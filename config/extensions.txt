@@ -1,0 +1,31 @@
+# One extension identifier per line: publisher.extension
+# Required by request:
+continue.continue
+ms-python.python
+redhat.ansible
+
+# Common and popular additions for Python/Ansible workflows:
+ms-python.vscode-pylance
+ms-python.debugpy
+ms-toolsai.jupyter
+redhat.vscode-yaml
+eamodio.gitlens
+
+# HTML / XML / Markdown:
+ecmel.vscode-html-css
+redhat.vscode-xml
+yzhang.markdown-all-in-one
+davidanson.vscode-markdownlint
+
+# Terraform / IaC:
+hashicorp.terraform
+hashicorp.hcl
+
+# Cloud / Ops / SRE:
+ms-azuretools.vscode-docker
+ms-kubernetes-tools.vscode-kubernetes-tools
+ms-vscode-remote.remote-ssh
+editorconfig.editorconfig
+streetsidesoftware.code-spell-checker
+tamasfe.even-better-toml
+gruntfuggly.todo-tree

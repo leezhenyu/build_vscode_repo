@@ -20,6 +20,7 @@ Usage:
 Description:
   Downloads VS Code RPM + dependencies and VS Code extensions (VSIX)
   on an internet-connected Oracle Linux 9 server.
+  RPM downloads are restricted to x86_64 and noarch.
 
 Options:
   --bundle-dir PATH        Output directory (default: ./offline-vscode-bundle)
@@ -141,10 +142,19 @@ for repo in "${SELECTED_REPOS[@]}"; do
   ENABLE_REPO_ARGS+=("--enablerepo=$repo")
 done
 
+declare -a INFRA_REPO_ARGS
+for repo in "${SELECTED_REPOS[@]}"; do
+  INFRA_REPO_ARGS+=("--enablerepo=$repo")
+done
+
+declare -a ARCH_ARGS
+ARCH_ARGS=(--arch=x86_64 --arch=noarch)
+
 echo "[3/6] Downloading VS Code RPM and dependency RPMs..."
 "${SUDO_CMD[@]}" dnf download \
   --resolve \
   --alldeps \
+  "${ARCH_ARGS[@]}" \
   --destdir "$RPM_DIR" \
   --disablerepo='*' \
   --repofrompath=vscode,https://packages.microsoft.com/yumrepos/vscode \
@@ -156,9 +166,10 @@ if [[ "$INCLUDE_INFRA" == "yes" ]]; then
   "${SUDO_CMD[@]}" dnf download \
     --resolve \
     --alldeps \
+    "${ARCH_ARGS[@]}" \
     --destdir "$INFRA_DIR" \
     --disablerepo='*' \
-    "${ENABLE_REPO_ARGS[@]}" \
+    "${INFRA_REPO_ARGS[@]}" \
     httpd rsync createrepo_c
 else
   echo "[4/7] Skipping infra RPM download (--no-infra)."

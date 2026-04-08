@@ -83,24 +83,43 @@ require_cmd() {
   fi
 }
 
-for cmd in dnf; do
-  require_cmd "$cmd"
-done
+require_cmd dnf
 
-install_infra_rpms_if_available() {
-  if compgen -G "$SRC_DIR/infra-rpms/*.rpm" > /dev/null; then
-    echo "Installing infra RPMs from local bundle..."
-    "${SUDO_CMD[@]}" dnf -y --disablerepo='*' localinstall "$SRC_DIR"/infra-rpms/*.rpm >/dev/null
+install_missing_infra_tools() {
+  local -a missing_pkgs=()
+
+  command -v createrepo_c >/dev/null 2>&1 || missing_pkgs+=(createrepo_c)
+  if [[ "$WEBSERVER_MODE" == "setup" ]]; then
+    command -v rsync >/dev/null 2>&1 || missing_pkgs+=(rsync)
+    command -v httpd >/dev/null 2>&1 || missing_pkgs+=(httpd)
   fi
+
+  if [[ ${#missing_pkgs[@]} -eq 0 ]]; then
+    return 0
+  fi
+
+  if ! compgen -G "$SRC_DIR/infra-rpms/*.rpm" > /dev/null; then
+    echo "Missing required tools (${missing_pkgs[*]}) and no infra-rpms found at $SRC_DIR/infra-rpms" >&2
+    return 1
+  fi
+
+  echo "Installing missing infra tools from local bundle: ${missing_pkgs[*]}"
+
+  local repo_file="/etc/yum.repos.d/offline-infra-temp.repo"
+  "${SUDO_CMD[@]}" tee "$repo_file" >/dev/null <<EOF
+[offline-infra-temp]
+name=Offline Infra Temp Repo
+baseurl=file://$SRC_DIR/infra-rpms
+enabled=0
+gpgcheck=0
+repo_gpgcheck=0
+EOF
+
+  "${SUDO_CMD[@]}" dnf -y --disablerepo='*' --enablerepo=offline-infra-temp install "${missing_pkgs[@]}" >/dev/null
+  "${SUDO_CMD[@]}" rm -f "$repo_file"
 }
 
-if [[ "$WEBSERVER_MODE" == "setup" ]]; then
-  install_infra_rpms_if_available
-fi
-
-if ! command -v createrepo_c >/dev/null 2>&1; then
-  install_infra_rpms_if_available
-fi
+install_missing_infra_tools
 
 if ! command -v createrepo_c >/dev/null 2>&1; then
   echo "createrepo_c is not available. Provide it in bundle/infra-rpms or install it before running publish script." >&2
@@ -119,12 +138,14 @@ fi
 echo "[2/4] Refreshing RPM repo metadata ..."
 "${SUDO_CMD[@]}" createrepo_c --update "$DEST_DIR/rpms" >/dev/null
 
+if command -v getenforce >/dev/null 2>&1; then
+  if [[ "$(getenforce)" == "Enforcing" || "$(getenforce)" == "Permissive" ]]; then
+    "${SUDO_CMD[@]}" chcon -R -t httpd_sys_content_t "$DEST_DIR" || true
+  fi
+fi
+
 if [[ "$WEBSERVER_MODE" == "setup" ]]; then
   echo "[3/4] Installing/configuring Apache ..."
-  if ! command -v httpd >/dev/null 2>&1; then
-    install_infra_rpms_if_available
-  fi
-
   if ! command -v httpd >/dev/null 2>&1; then
     echo "httpd is not available. Provide it in bundle/infra-rpms or install it before running with --webserver setup." >&2
     exit 1

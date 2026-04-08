@@ -12,6 +12,7 @@ After staging download:
 
 - `offline-vscode-bundle/rpms`: VS Code RPM and all resolved dependencies
 - `offline-vscode-bundle/vsix`: downloaded extension packages
+- `offline-vscode-bundle/infra-rpms`: offline infra packages (`httpd`, `rsync`, `createrepo_c` + deps)
 - `offline-vscode-bundle/metadata/extensions-index.csv`: extension-to-vsix map + checksum
 - `offline-vscode-bundle/metadata/sha256sums.txt`: full checksum manifest
 
@@ -40,12 +41,24 @@ Keep old files on target if needed:
 ./scripts/publish_on_repo_server.sh --source /tmp/offline-vscode-bundle
 ```
 
+Webserver modes:
+
+```bash
+# default: setup Apache from local infra-rpms when available
+./scripts/publish_on_repo_server.sh --source /tmp/offline-vscode-bundle --webserver setup
+
+# skip Apache setup/configuration
+./scripts/publish_on_repo_server.sh --source /tmp/offline-vscode-bundle --webserver skip
+```
+
 What it does:
 
 1. copies bundle to `/srv/vscode-offline`
 2. refreshes DNF metadata (`createrepo_c --update`)
 3. installs/configures `httpd`
 4. enables HTTP service and opens firewall HTTP service (if firewalld exists)
+
+If `--webserver setup` is used, the script attempts local package install from `infra-rpms` first (air-gapped friendly).
 
 ## Manual update runbook (new VS Code/extensions)
 

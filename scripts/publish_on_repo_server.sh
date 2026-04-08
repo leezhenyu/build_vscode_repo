@@ -4,7 +4,7 @@ set -euo pipefail
 SRC_DIR=""
 DEST_DIR="/srv/vscode-offline"
 APACHE_ALIAS="/vscode-offline"
-CONFIGURE_HTTPD="yes"
+WEBSERVER_MODE="setup"
 
 show_help() {
   cat <<'EOF'
@@ -15,7 +15,8 @@ Options:
   --source PATH            Source bundle directory copied from staging host. (required)
   --dest PATH              Destination publish directory (default: /srv/vscode-offline)
   --alias PATH             Apache URL alias (default: /vscode-offline)
-  --no-httpd               Do not install/configure Apache.
+  --webserver MODE         MODE is setup or skip. (default: setup)
+  --no-httpd               Alias of --webserver skip.
   -h, --help               Show help.
 EOF
 }
@@ -34,8 +35,12 @@ while [[ $# -gt 0 ]]; do
       APACHE_ALIAS="$2"
       shift 2
       ;;
+    --webserver)
+      WEBSERVER_MODE="$2"
+      shift 2
+      ;;
     --no-httpd)
-      CONFIGURE_HTTPD="no"
+      WEBSERVER_MODE="skip"
       shift
       ;;
     -h|--help)
@@ -60,6 +65,11 @@ if [[ ! -d "$SRC_DIR/rpms" || ! -d "$SRC_DIR/vsix" || ! -d "$SRC_DIR/metadata" ]
   exit 1
 fi
 
+if [[ "$WEBSERVER_MODE" != "setup" && "$WEBSERVER_MODE" != "skip" ]]; then
+  echo "Invalid value for --webserver: $WEBSERVER_MODE (expected: setup|skip)" >&2
+  exit 1
+fi
+
 SUDO_CMD=()
 if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
   SUDO_CMD=(sudo)
@@ -73,20 +83,52 @@ require_cmd() {
   fi
 }
 
-for cmd in rsync createrepo_c; do
+for cmd in dnf; do
   require_cmd "$cmd"
 done
 
+install_infra_rpms_if_available() {
+  if compgen -G "$SRC_DIR/infra-rpms/*.rpm" > /dev/null; then
+    echo "Installing infra RPMs from local bundle..."
+    "${SUDO_CMD[@]}" dnf -y --disablerepo='*' localinstall "$SRC_DIR"/infra-rpms/*.rpm >/dev/null
+  fi
+}
+
+if [[ "$WEBSERVER_MODE" == "setup" ]]; then
+  install_infra_rpms_if_available
+fi
+
+if ! command -v createrepo_c >/dev/null 2>&1; then
+  install_infra_rpms_if_available
+fi
+
+if ! command -v createrepo_c >/dev/null 2>&1; then
+  echo "createrepo_c is not available. Provide it in bundle/infra-rpms or install it before running publish script." >&2
+  exit 1
+fi
+
 echo "[1/4] Copying bundle to $DEST_DIR ..."
 "${SUDO_CMD[@]}" mkdir -p "$DEST_DIR"
-"${SUDO_CMD[@]}" rsync -a --delete "$SRC_DIR/" "$DEST_DIR/"
+if command -v rsync >/dev/null 2>&1; then
+  "${SUDO_CMD[@]}" rsync -a --delete "$SRC_DIR/" "$DEST_DIR/"
+else
+  "${SUDO_CMD[@]}" rm -rf "$DEST_DIR"/*
+  "${SUDO_CMD[@]}" cp -a "$SRC_DIR"/. "$DEST_DIR/"
+fi
 
 echo "[2/4] Refreshing RPM repo metadata ..."
 "${SUDO_CMD[@]}" createrepo_c --update "$DEST_DIR/rpms" >/dev/null
 
-if [[ "$CONFIGURE_HTTPD" == "yes" ]]; then
+if [[ "$WEBSERVER_MODE" == "setup" ]]; then
   echo "[3/4] Installing/configuring Apache ..."
-  "${SUDO_CMD[@]}" dnf -y install httpd >/dev/null
+  if ! command -v httpd >/dev/null 2>&1; then
+    install_infra_rpms_if_available
+  fi
+
+  if ! command -v httpd >/dev/null 2>&1; then
+    echo "httpd is not available. Provide it in bundle/infra-rpms or install it before running with --webserver setup." >&2
+    exit 1
+  fi
 
   CONF_PATH="/etc/httpd/conf.d/vscode-offline.conf"
   "${SUDO_CMD[@]}" tee "$CONF_PATH" >/dev/null <<EOF
@@ -106,7 +148,7 @@ EOF
     "${SUDO_CMD[@]}" firewall-cmd --reload >/dev/null || true
   fi
 else
-  echo "[3/4] Skipping Apache configuration (--no-httpd)."
+  echo "[3/4] Skipping Apache configuration (--webserver skip)."
 fi
 
 echo "[4/4] Publish complete."

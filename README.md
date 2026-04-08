@@ -58,6 +58,13 @@ Output folder (default):
 - `offline-vscode-bundle/rpms`
 - `offline-vscode-bundle/vsix`
 - `offline-vscode-bundle/metadata`
+- `offline-vscode-bundle/infra-rpms` (offline infra packages for repo server setup)
+
+If you do not want infra package download:
+
+```bash
+./scripts/stage_download.sh --no-infra
+```
 
 ## 2) Sync bundle to repo server (no internet)
 
@@ -83,6 +90,16 @@ Run publish script:
 cd local_vscode_repo
 chmod +x scripts/*.sh
 ./scripts/publish_on_repo_server.sh --source /tmp/offline-vscode-bundle
+```
+
+Webserver mode options:
+
+```bash
+# Setup mode (default): configure Apache, using local infra-rpms when available
+./scripts/publish_on_repo_server.sh --source /tmp/offline-vscode-bundle --webserver setup
+
+# Skip mode: do not install/configure Apache
+./scripts/publish_on_repo_server.sh --source /tmp/offline-vscode-bundle --webserver skip
 ```
 
 Default publish path: `/srv/vscode-offline`
@@ -177,6 +194,7 @@ Notes:
 
 - Use `./scripts/sync_bundle.sh --no-delete ...` if you want to keep old artifacts on repo server.
 - Use default sync with delete for clean mirror behavior.
+- For fully air-gapped repo server setup, keep infra package download enabled (default).
 
 ## Notes
 

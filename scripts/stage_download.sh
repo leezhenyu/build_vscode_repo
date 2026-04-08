@@ -9,11 +9,13 @@ EXTENSIONS_FILE="${EXTENSIONS_FILE:-$ROOT_DIR/config/extensions.txt}"
 RPM_DIR="$BUNDLE_DIR/rpms"
 VSIX_DIR="$BUNDLE_DIR/vsix"
 META_DIR="$BUNDLE_DIR/metadata"
+INFRA_DIR="$BUNDLE_DIR/infra-rpms"
+INCLUDE_INFRA="yes"
 
 show_help() {
   cat <<'EOF'
 Usage:
-  stage_download.sh [--bundle-dir PATH] [--extensions-file PATH] [--repos repo1,repo2]
+  stage_download.sh [--bundle-dir PATH] [--extensions-file PATH] [--repos repo1,repo2] [--no-infra]
 
 Description:
   Downloads VS Code RPM + dependencies and VS Code extensions (VSIX)
@@ -24,6 +26,8 @@ Options:
   --extensions-file PATH   Extension ID list file (default: ./config/extensions.txt)
   --repos LIST             Comma-separated enabled repo IDs for dependencies.
                            If omitted, script auto-detects OL9 BaseOS/AppStream repos.
+  --no-infra               Skip downloading infra RPMs used by repo server setup
+                           (httpd/rsync/createrepo_c and deps).
   -h, --help               Show this help.
 EOF
 }
@@ -37,6 +41,7 @@ while [[ $# -gt 0 ]]; do
       RPM_DIR="$BUNDLE_DIR/rpms"
       VSIX_DIR="$BUNDLE_DIR/vsix"
       META_DIR="$BUNDLE_DIR/metadata"
+      INFRA_DIR="$BUNDLE_DIR/infra-rpms"
       shift 2
       ;;
     --extensions-file)
@@ -46,6 +51,10 @@ while [[ $# -gt 0 ]]; do
     --repos)
       REPOS_OVERRIDE="$2"
       shift 2
+      ;;
+    --no-infra)
+      INCLUDE_INFRA="no"
+      shift
       ;;
     -h|--help)
       show_help
@@ -84,7 +93,7 @@ done
 echo "[1/6] Installing required utilities (dnf plugins + createrepo_c)..."
 "${SUDO_CMD[@]}" dnf -y install dnf-plugins-core createrepo_c >/dev/null
 
-mkdir -p "$RPM_DIR" "$VSIX_DIR" "$META_DIR"
+mkdir -p "$RPM_DIR" "$VSIX_DIR" "$META_DIR" "$INFRA_DIR"
 
 detect_repos() {
   local -a enabled
@@ -142,10 +151,27 @@ echo "[3/6] Downloading VS Code RPM and dependency RPMs..."
   "${ENABLE_REPO_ARGS[@]}" \
   code
 
-echo "[4/6] Building local repo metadata for RPM folder..."
+if [[ "$INCLUDE_INFRA" == "yes" ]]; then
+  echo "[4/7] Downloading infra RPMs for repo server (httpd/rsync/createrepo_c)..."
+  "${SUDO_CMD[@]}" dnf download \
+    --resolve \
+    --alldeps \
+    --destdir "$INFRA_DIR" \
+    --disablerepo='*' \
+    "${ENABLE_REPO_ARGS[@]}" \
+    httpd rsync createrepo_c
+else
+  echo "[4/7] Skipping infra RPM download (--no-infra)."
+fi
+
+echo "[5/7] Building local repo metadata for RPM folder..."
 createrepo_c --update "$RPM_DIR" >/dev/null
 
-echo "[5/6] Downloading VSIX files listed in $EXTENSIONS_FILE ..."
+if [[ "$INCLUDE_INFRA" == "yes" ]]; then
+  createrepo_c --update "$INFRA_DIR" >/dev/null
+fi
+
+echo "[6/7] Downloading VSIX files listed in $EXTENSIONS_FILE ..."
 EXT_CSV="$META_DIR/extensions-index.csv"
 echo "extension_id,vsix_file,sha256" > "$EXT_CSV"
 
@@ -172,10 +198,13 @@ while IFS= read -r extension_id; do
   echo "${extension_id},${vsix_file},${sha}" >> "$EXT_CSV"
 done < "$EXTENSIONS_FILE"
 
-echo "[6/6] Writing checksums and bundle metadata..."
+echo "[7/7] Writing checksums and bundle metadata..."
 (
   cd "$BUNDLE_DIR"
-  sha256sum rpms/*.rpm vsix/*.vsix > metadata/sha256sums.txt
+  : > metadata/sha256sums.txt
+  while IFS= read -r -d '' file; do
+    sha256sum "$file" >> metadata/sha256sums.txt
+  done < <(find rpms vsix infra-rpms -type f \( -name '*.rpm' -o -name '*.vsix' \) -print0)
 )
 
 dnf --version | head -n 1 > "$META_DIR/dnf-version.txt"

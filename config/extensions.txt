@@ -29,3 +29,12 @@ editorconfig.editorconfig
 streetsidesoftware.code-spell-checker
 tamasfe.even-better-toml
 gruntfuggly.todo-tree
+
+# Version control (Git):
+donjayamanne.githistory
+mhutchie.git-graph
+github.vscode-github-actions
+ziyasal.vscode-open-in-github
+
+# DokuWiki-related:
+robinsyihab.dokuza
